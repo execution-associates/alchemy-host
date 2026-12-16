@@ -1,0 +1,26 @@
+{
+  "name": "@execution-associates/alchemy-host",
+  "version": "0.1.0",
+  "description": "Alchemy resources for a machine you already run: files, systemd units, artifacts and commands, over SSH.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src"],
+  "scripts": {
+    "test": "alchemy-test",
+    "check": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "alchemy": "^2.0.0-beta.88",
+    "effect": "^4.1.7"
+  },
+  "devDependencies": {
+    "@alchemy.run/test": "^2.0.0-beta.88",
+    "@types/bun": "^1.4.5",
+    "alchemy": "^2.0.0-beta.88",
+    "effect": "^4.1.7",
+    "typescript": "^5.9"
+  }
+}

@@ -1,0 +1,22 @@
+# The dev sandbox: installs and tests run here, never on the host. It is an
+# incus system container with systemd, so the tests drive real units over SSH
+# to the sandbox itself (test/sshd.sh sets that up).
+name: alchemy-host
+
+services:
+  dev:
+    container_name: alchemy-host-dev
+    image: dev-base
+    cpus: 4
+    mem_limit: 4g
+    idmap: auto
+    labels:
+      owner: alchemy-host
+    volumes:
+      - ".:/home/dev/alchemy-host"
+    user: dev
+    working_dir: /home/dev/alchemy-host
+    exec:
+      env:
+        HOME: /home/dev
+        PATH: /home/dev/.local/share/mise/shims:/home/dev/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
