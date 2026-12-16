@@ -1,5 +1,9 @@
 # @execution-associates/alchemy-host
 
+```sh
+bun add @execution-associates/alchemy-host
+```
+
 [Alchemy](https://alchemy.run) resources for a machine you already run, reached over ssh (localhost too):
 
 - `File`: a file's bytes (`content`, or `source` for a local file such as a binary), mode and owner. Only its sha256 is kept in state, so a secret file leaves nothing behind.

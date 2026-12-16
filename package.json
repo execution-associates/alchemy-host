@@ -1,13 +1,32 @@
 {
   "name": "@execution-associates/alchemy-host",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Alchemy resources for a machine you already run: files, systemd units, artifacts and commands, over SSH.",
   "license": "MIT",
+  "keywords": [
+    "alchemy",
+    "infrastructure-as-code",
+    "systemd",
+    "ssh",
+    "effect"
+  ],
+  "homepage": "https://github.com/execution-associates/alchemy-host#readme",
+  "bugs": {
+    "url": "https://github.com/execution-associates/alchemy-host/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/execution-associates/alchemy-host.git"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": ["src"],
+  "files": [
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "test": "alchemy-test",
     "check": "tsc --noEmit -p ."
