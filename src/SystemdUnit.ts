@@ -29,6 +29,13 @@ export interface SystemdUnitProps {
   readonly active?: boolean
   /** Anything whose change restarts it: the sha256 of what it runs. */
   readonly restartOn?: ReadonlyArray<string>
+  /**
+   * A unit found running when the stack first takes it over, with exactly the
+   * declared files: `restart` it once (what it was started with is unknown),
+   * or `trust` that it runs what is declared and only record that.
+   * @default "restart"
+   */
+  readonly takeover?: "restart" | "trust"
 }
 
 export interface SystemdUnitAttributes {
@@ -199,7 +206,7 @@ export const SystemdUnitProvider = () =>
           if (output !== undefined) return { ...attrs, sha256: output.sha256, restartOn: output.restartOn }
           // What a unit found running was started with is not known: "" says so,
           // and reconcile restarts it once unless the host recorded it.
-          const found = { ...attrs, restartOn: "" }
+          const found = { ...attrs, restartOn: olds.takeover === "trust" ? restartKey(olds) : "" }
           return filesMatch(olds, seen) ? found : Unowned(found)
         }),
 

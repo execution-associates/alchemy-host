@@ -140,6 +140,26 @@ describe("Host.SystemdUnit takeover", { tags: ["local"] }, () => {
   )
 })
 
+describe("Host.SystemdUnit takeover, trusted", { tags: ["local"] }, () => {
+  test.provider("a running unit taken over with takeover: trust is recorded, not restarted", (stack) =>
+    Effect.gen(function* () {
+      yield* stack.destroy()
+      const name = `alchemy-host-trusted-${process.pid}.service`
+      const content = `[Service]\nExecStart=/bin/sh -c 'echo started >> /tmp/${name}.log; exec sleep infinity'\n`
+      yield* sh(`printf '%b' ${JSON.stringify(content)} > /etc/systemd/system/${name} && systemctl daemon-reload && systemctl start ${name}`)
+      const unit = (v: string) =>
+        SystemdUnit("Trusted", { host, name, content, enabled: false, active: true, restartOn: [v], takeover: "trust" })
+      yield* stack.deploy(unit("v1"))
+      expect(yield* sh(`sleep 0.5; grep -c started /tmp/${name}.log`)).toBe("1\n")
+      // Trusted once taken over; a change to what it runs still restarts it.
+      yield* stack.deploy(unit("v2"))
+      expect(yield* sh(`sleep 0.5; grep -c started /tmp/${name}.log`)).toBe("2\n")
+      yield* stack.destroy()
+      yield* sh(`rm -f /tmp/${name}.log`)
+    }),
+  )
+})
+
 describe("Host.Command", { tags: ["local"] }, () => {
   test.provider("runs once, and again only when a trigger changes", (stack) =>
     Effect.gen(function* () {

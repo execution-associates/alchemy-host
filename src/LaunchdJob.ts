@@ -26,6 +26,13 @@ export interface LaunchdJobProps {
   readonly loaded?: boolean
   /** Anything whose change restarts it: the sha256 of what it runs. */
   readonly restartOn?: ReadonlyArray<string>
+  /**
+   * A job found running when the stack first takes it over, with exactly the
+   * declared files: `restart` it once (what it was started with is unknown),
+   * or `trust` that it runs what is declared and only record that.
+   * @default "restart"
+   */
+  readonly takeover?: "restart" | "trust"
 }
 
 export interface LaunchdJobAttributes {
@@ -119,7 +126,7 @@ export const LaunchdJobProvider = () =>
           if (seen.file === undefined) return undefined
           if (output !== undefined) return { ...attributes(olds, seen.loaded), sha256: output.sha256, restartOn: output.restartOn }
           // What a job found loaded was started with is not known: "" says so.
-          const found = attributes(olds, seen.loaded, "")
+          const found = attributes(olds, seen.loaded, olds.takeover === "trust" ? restartKey(olds) : "")
           return seen.file.sha256 === sha256(olds.plist) ? found : Unowned(found)
         }),
 

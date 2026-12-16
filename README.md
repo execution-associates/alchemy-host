@@ -34,7 +34,7 @@ export default Alchemy.Stack("Titan", { providers: Host.providers(), state: Alch
 
 Root work runs as `sudo -n`, so a host that would ask for a password fails at once; without it, manage the ssh user's own files and jobs (`root: false`, `scope: "agent"`). One ssh connection per host is shared for the whole deploy, with at most six sessions at once.
 
-A unit or job restarts by what the host records it was last started with (`/var/lib/alchemy-host`, or `~/.local/state/alchemy-host` for the user's own), not by Alchemy's state: one found running when the stack first takes it over restarts once, and a change to its comments alone restarts nothing.
+A unit or job restarts by what the host records it was last started with (`/var/lib/alchemy-host`, or `~/.local/state/alchemy-host` for the user's own), not by Alchemy's state: one found running when the stack first takes it over restarts once (`takeover: "trust"` records it as it runs instead), and a change to its comments alone restarts nothing.
 
 ## Tests
 
