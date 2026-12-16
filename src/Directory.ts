@@ -18,7 +18,11 @@ export interface DirectoryProps {
   readonly path: string
   /** A folder on the machine running the deploy. */
   readonly source: string
-  /** Paths under `source` left out, relative to it (`.claude-plugin/types`). */
+  /**
+   * Paths left out, relative to the folder (`.claude-plugin/types`): never
+   * sent, and on the host neither compared nor removed, so what the host
+   * makes there itself is kept.
+   */
   readonly exclude?: ReadonlyArray<string>
   /** Written as root (`sudo -n`), owned by `owner`. @default false */
   readonly root?: boolean
@@ -69,12 +73,18 @@ const localTree = (props: DirectoryProps): string =>
       .join(""),
   )
 
-const remoteTree = (host: Host, path: string, root: boolean) =>
+/** find(1)'s arguments that skip the excluded paths. */
+const pruned = (exclude: ReadonlyArray<string> | undefined): string =>
+  (exclude ?? [])
+    .map((one) => `-path ${quote(`./${one.replace(/\/+$/, "")}`)} -prune -o `)
+    .join("")
+
+const remoteTree = (host: Host, path: string, root: boolean, exclude?: ReadonlyArray<string>) =>
   Effect.map(
     exec(
       host,
       `[ -d ${quote(path)} ] || { echo missing; exit 0; }
-cd ${quote(path)} && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+cd ${quote(path)} && find . ${pruned(exclude)}-type f -print | LC_ALL=C sort | while IFS= read -r f; do
   p=\${f#./}; s=$(sha256sum "$f" | cut -d' ' -f1); if [ -x "$f" ]; then x=x; else x=-; fi
   printf '%s %s %s\\n' "$s" "$x" "$p"
 done | sha256sum | cut -d' ' -f1`,
@@ -104,14 +114,14 @@ export const DirectoryProvider = () =>
           if (!isResolved(news) || output === undefined) return undefined
           if (hostKey(news.host) !== output.host || news.path !== output.path)
             return { action: "replace" } as const
-          const there = yield* remoteTree(news.host, news.path, news.root ?? false)
+          const there = yield* remoteTree(news.host, news.path, news.root ?? false, news.exclude)
           return there === localTree(news) ? ({ action: "noop" } as const) : ({ action: "update" } as const)
         }),
 
       read: ({ olds, output }) =>
         Effect.gen(function* () {
           const path = output?.path ?? olds.path
-          const tree = yield* remoteTree(olds.host, path, olds.root ?? false)
+          const tree = yield* remoteTree(olds.host, path, olds.root ?? false, olds.exclude)
           if (tree === undefined) return undefined
           const attrs = { host: hostKey(olds.host), path, tree }
           if (output !== undefined) return attrs
@@ -122,7 +132,7 @@ export const DirectoryProvider = () =>
         Effect.gen(function* () {
           const root = news.root ?? false
           const want = localTree(news)
-          if ((yield* remoteTree(news.host, news.path, root)) !== want) {
+          if ((yield* remoteTree(news.host, news.path, root, news.exclude)) !== want) {
             const owner =
               news.owner === undefined
                 ? ""
@@ -133,12 +143,15 @@ export const DirectoryProvider = () =>
               `set -e; p=${quote(news.path)}; mkdir -p "$(dirname "$p")"
 new=$(mktemp -d "$p.alchemy.XXXXXX"); trap 'rm -rf "$new"' EXIT
 tar -x --no-same-owner -C "$new" -f -; chmod 755 "$new"; ${owner}true
+for keep in ${(news.exclude ?? []).map((one) => quote(one.replace(/\/+$/, ""))).join(" ")}; do
+  if [ -e "$p/$keep" ]; then mkdir -p "$(dirname "$new/$keep")"; cp -a "$p/$keep" "$new/$keep"; fi
+done
 if [ -e "$p" ]; then mv "$p" "$p.alchemy-old"; fi
 mv "$new" "$p"; trap - EXIT; rm -rf "$p.alchemy-old"`,
               { root, stdin: tarball(news), what: `writing ${news.path}` },
             )
           }
-          const tree = yield* remoteTree(news.host, news.path, root)
+          const tree = yield* remoteTree(news.host, news.path, root, news.exclude)
           if (tree !== want) {
             return yield* new HostError({
               host: hostKey(news.host),

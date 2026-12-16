@@ -145,12 +145,16 @@ describe("Host.Directory", { tags: ["local"] }, () => {
       const again = yield* stack.deploy(dir())
       expect(again.tree).toBe(first.tree)
 
+      // What the host makes in an excluded path is neither compared nor removed.
+      yield* sh(`mkdir -p ${path}/types && echo host > ${path}/types/made.d.ts`, false)
+      expect((yield* stack.deploy(dir())).tree).toBe(first.tree)
+
       // A stray file on the host goes; a changed source file arrives.
       yield* sh(`touch ${path}/stray`, false)
       writeFileSync(join(source, "a.txt"), "b\n")
       yield* stack.deploy(dir())
       expect(yield* sh(`cd ${path} && find . -type f | sort; cat a.txt`, false)).toBe(
-        "./a.txt\n./bin/run\nb\n",
+        "./a.txt\n./bin/run\n./types/made.d.ts\nb\n",
       )
 
       yield* stack.destroy()
