@@ -114,6 +114,24 @@ describe("Host.SystemdUnit", { tags: ["local"] }, () => {
   )
 })
 
+describe("Host.SystemdUnit takeover", { tags: ["local"] }, () => {
+  test.provider("a running unit taken over with no state restarts once, so it runs what is declared", (stack) =>
+    Effect.gen(function* () {
+      yield* stack.destroy()
+      const name = `alchemy-host-takeover-${process.pid}.service`
+      const content = `[Service]\nExecStart=/bin/sh -c 'echo started >> /tmp/${name}.log; exec sleep infinity'\n`
+      yield* sh(`printf '%b' ${JSON.stringify(content)} > /etc/systemd/system/${name} && systemctl daemon-reload && systemctl start ${name}`)
+      const unit = () => SystemdUnit("Taken", { host, name, content, enabled: false, restartOn: ["v1"] })
+      yield* stack.deploy(unit())
+      expect(yield* sh(`grep -c started /tmp/${name}.log`)).toBe("2\n")
+      yield* stack.deploy(unit())
+      expect(yield* sh(`grep -c started /tmp/${name}.log`)).toBe("2\n")
+      yield* stack.destroy()
+      yield* sh(`rm -f /tmp/${name}.log /var/lib/alchemy-host/units/${name}`)
+    }),
+  )
+})
+
 describe("Host.Command", { tags: ["local"] }, () => {
   test.provider("runs once, and again only when a trigger changes", (stack) =>
     Effect.gen(function* () {

@@ -76,6 +76,32 @@ const meaning = (text: string) =>
 const systemctl = (scope: "system" | "user") =>
   scope === "user" ? 'XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user' : "systemctl"
 
+/**
+ * Where the host keeps what each unit was last started with (its restartOn and
+ * files), so a restart is decided by what runs there, not by state: a unit
+ * taken over runs whatever it was started with, which no state knows.
+ */
+const markerDir = (scope: "system" | "user") =>
+  scope === "system" ? "/var/lib/alchemy-host/units" : '"$HOME/.local/state/alchemy-host/units"'
+
+const startedWith = (props: SystemdUnitProps) =>
+  sha256(JSON.stringify([restartKey(props), filesOf(props).map(([file, text]) => [file, meaning(text)])]))
+
+const readMarker = (props: SystemdUnitProps) =>
+  Effect.map(
+    run(props.host, `cat ${markerDir(scopeOf(props))}/${quote(props.name)} 2>/dev/null; true`, {
+      root: scopeOf(props) === "system",
+    }),
+    (ran) => ran.stdout.toString("utf8").trim(),
+  )
+
+const writeMarker = (props: SystemdUnitProps) =>
+  exec(
+    props.host,
+    `mkdir -p ${markerDir(scopeOf(props))} && printf '%s\\n' ${quote(startedWith(props))} >${markerDir(scopeOf(props))}/${quote(props.name)}`,
+    { root: scopeOf(props) === "system", what: `recording how ${props.name} was started` },
+  )
+
 const unitDir = (host: Host, scope: "system" | "user") =>
   scope === "system"
     ? Effect.succeed("/etc/systemd/system")
@@ -221,12 +247,13 @@ export const SystemdUnitProvider = () =>
           if (!wantsEnabled(news) && seen.enabled && news.content !== undefined)
             yield* exec(news.host, `${ctl} disable ${name}`, { root, what: `disabling ${news.name}` })
 
-          const changed = meant || (output !== undefined && output.restartOn !== restartKey(news))
+          const changed = meant || (yield* readMarker(news)) !== startedWith(news)
           if (wantsActive(news)) {
             if (!seen.active)
               yield* exec(news.host, `${ctl} start ${name}`, { root, what: `starting ${news.name}` })
             else if (changed)
               yield* exec(news.host, `${ctl} restart ${name}`, { root, what: `restarting ${news.name}` })
+            yield* writeMarker(news)
           } else if (seen.active && news.active === false) {
             yield* exec(news.host, `${ctl} stop ${name}`, { root, what: `stopping ${news.name}` })
           }
