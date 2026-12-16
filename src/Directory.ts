@@ -10,7 +10,7 @@ import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
 import * as Effect from "effect/Effect"
 import type { Providers } from "./Providers.ts"
-import { exec, type Host, HostError, hostKey, quote, sha256 } from "./Ssh.ts"
+import { exec, type Host, HostError, hostKey, portable, quote, sha256 } from "./Ssh.ts"
 
 export interface DirectoryProps {
   readonly host: Host
@@ -60,7 +60,7 @@ const filesOf = (props: DirectoryProps): Array<string> => {
 
 /**
  * The tree hash: one line per file, `<sha256> <x|-> <path>`, sorted by path,
- * hashed. The host computes the same lines with sha256sum and test -x.
+ * hashed. The host computes the same lines with its sha256 tool and test -x.
  */
 const localTree = (props: DirectoryProps): string =>
   sha256(
@@ -83,11 +83,11 @@ const remoteTree = (host: Host, path: string, root: boolean, exclude?: ReadonlyA
   Effect.map(
     exec(
       host,
-      `[ -d ${quote(path)} ] || { echo missing; exit 0; }
+      `${portable}[ -d ${quote(path)} ] || { echo missing; exit 0; }
 cd ${quote(path)} && find . ${pruned(exclude)}-type f -print | LC_ALL=C sort | while IFS= read -r f; do
-  p=\${f#./}; s=$(sha256sum "$f" | cut -d' ' -f1); if [ -x "$f" ]; then x=x; else x=-; fi
+  p=\${f#./}; s=$(h "$f"); if [ -x "$f" ]; then x=x; else x=-; fi
   printf '%s %s %s\\n' "$s" "$x" "$p"
-done | sha256sum | cut -d' ' -f1`,
+done | h`,
       { root, what: `reading ${path}` },
     ),
     (out) => (out.trim() === "missing" ? undefined : out.trim()),

@@ -143,6 +143,15 @@ export const exec = (
         ),
   )
 
+/**
+ * Shell functions every remote script that reads files starts with, so it runs
+ * on Linux (GNU) and macOS (BSD) alike: `h` prints a file's (or stdin's)
+ * sha256, `m` a file's octal mode, owner and group.
+ */
+export const portable = `h() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi | cut -d' ' -f1; }
+m() { stat -c '%a %U %G' "$1" 2>/dev/null || stat -f '%Lp %Su %Sg' "$1"; }
+`
+
 export const sha256 = (bytes: Uint8Array | string): string =>
   createHash("sha256").update(bytes).digest("hex")
 
@@ -163,7 +172,7 @@ export const observe = (
   Effect.map(
     exec(
       host,
-      `if [ -f ${quote(path)} ]; then stat -c '%a %U %G' ${quote(path)}; sha256sum ${quote(path)}; else echo missing; fi`,
+      `${portable}if [ -f ${quote(path)} ]; then m ${quote(path)}; h ${quote(path)}; else echo missing; fi`,
       { root, what: `reading ${path}` },
     ),
     (out) => {
@@ -174,7 +183,7 @@ export const observe = (
         mode: mode.padStart(4, "0"),
         owner,
         group,
-        sha256: second.split(" ")[0] ?? "",
+        sha256: second.trim(),
       }
     },
   )
