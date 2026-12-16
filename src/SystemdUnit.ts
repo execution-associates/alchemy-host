@@ -65,6 +65,13 @@ const filesOf = (props: SystemdUnitProps): Array<[string, string]> => [
 ]
 const filesKey = (props: SystemdUnitProps) => sha256(JSON.stringify(filesOf(props)))
 
+/** A unit file as systemd reads it: no comments, no blank lines. */
+const meaning = (text: string) =>
+  text
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !/^\s*[#;]/.test(line))
+    .join("\n")
+
 /** `systemctl` for the unit's scope; a user's needs the user manager's address over ssh. */
 const systemctl = (scope: "system" | "user") =>
   scope === "user" ? 'XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user' : "systemctl"
@@ -173,9 +180,20 @@ export const SystemdUnitProvider = () =>
           const name = quote(news.name)
           const { dir, seen } = yield* see(news)
 
+          // A file whose comments alone changed is rewritten and reloaded, but
+          // restarts nothing: what systemd runs is the same.
           let wrote = false
+          let meant = false
           for (const [file, text] of filesOf(news)) {
             if (seen.files.get(file) === sha256(text)) continue
+            if (!seen.files.has(file)) meant = true
+            else {
+              const there = yield* exec(news.host, `cat ${quote(`${dir}/${file}`)}`, {
+                root,
+                what: `reading ${file}`,
+              })
+              if (meaning(there) !== meaning(text)) meant = true
+            }
             yield* write(news.host, `${dir}/${file}`, text, {
               root,
               mode: "0644",
@@ -194,6 +212,7 @@ export const SystemdUnitProvider = () =>
               what: `removing ${gone.join(", ")}`,
             })
             wrote = true
+            meant = true
           }
           if (wrote) yield* exec(news.host, `${ctl} daemon-reload`, { root, what: "daemon-reload" })
 
@@ -202,8 +221,7 @@ export const SystemdUnitProvider = () =>
           if (!wantsEnabled(news) && seen.enabled && news.content !== undefined)
             yield* exec(news.host, `${ctl} disable ${name}`, { root, what: `disabling ${news.name}` })
 
-          const changed =
-            wrote || (output !== undefined && output.restartOn !== restartKey(news))
+          const changed = meant || (output !== undefined && output.restartOn !== restartKey(news))
           if (wantsActive(news)) {
             if (!seen.active)
               yield* exec(news.host, `${ctl} start ${name}`, { root, what: `starting ${news.name}` })

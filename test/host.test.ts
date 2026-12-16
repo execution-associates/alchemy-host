@@ -96,6 +96,14 @@ describe("Host.SystemdUnit", { tags: ["local"] }, () => {
 
       yield* stack.deploy(unit({ restartOn: ["v2"] }))
       expect(yield* sh(`systemctl show -p Environment --value ${name}`)).toBe("\n")
+      const restarts = yield* starts()
+
+      // A change to its comments alone rewrites the file and restarts nothing.
+      yield* stack.deploy(
+        SystemdUnit("Unit", { host, name, content: `# a note\n${content}`, restartOn: ["v2"] }),
+      )
+      expect(yield* sh(`head -1 /etc/systemd/system/${name}`)).toBe("# a note\n")
+      expect(yield* starts()).toBe(restarts)
       expect((yield* run(host, `test -e /etc/systemd/system/${name}.d/10-env.conf`)).code).toBe(1)
 
       yield* stack.destroy()
