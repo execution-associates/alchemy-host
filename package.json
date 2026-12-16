@@ -1,9 +1,10 @@
 {
   "name": "@execution-associates/alchemy-host",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Alchemy resources for a machine you already run: files, systemd units, artifacts and commands, over SSH.",
   "license": "MIT",
   "keywords": [
+    "launchd",
     "alchemy",
     "infrastructure-as-code",
     "systemd",
