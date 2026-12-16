@@ -182,7 +182,9 @@ export const SystemdUnitProvider = () =>
           const runningOk =
             (news.active === undefined && news.content === undefined) ||
             wantsActive(news) === seen.active
-          return filesMatch(news, seen) && stateOk && runningOk
+          // A unit that runs with no record of how it was started gets one.
+          const recorded = !wantsActive(news) || (yield* readMarker(news)) === startedWith(news)
+          return filesMatch(news, seen) && stateOk && runningOk && recorded
             ? ({ action: "noop" } as const)
             : ({ action: "update" } as const)
         }),
@@ -195,7 +197,10 @@ export const SystemdUnitProvider = () =>
           if (seen.files.size === 0) return undefined
           const attrs = attributes(olds, seen)
           if (output !== undefined) return { ...attrs, sha256: output.sha256, restartOn: output.restartOn }
-          return filesMatch(olds, seen) ? attrs : Unowned(attrs)
+          // What a unit found running was started with is not known: "" says so,
+          // and reconcile restarts it once unless the host recorded it.
+          const found = { ...attrs, restartOn: "" }
+          return filesMatch(olds, seen) ? found : Unowned(found)
         }),
 
       reconcile: ({ news, olds, output }) =>
@@ -247,7 +252,15 @@ export const SystemdUnitProvider = () =>
           if (!wantsEnabled(news) && seen.enabled && news.content !== undefined)
             yield* exec(news.host, `${ctl} disable ${name}`, { root, what: `disabling ${news.name}` })
 
-          const changed = meant || (yield* readMarker(news)) !== startedWith(news)
+          // Whether what runs is what is declared: the host's record says, and
+          // without one, state does (it recorded what this deploy last started);
+          // a unit taken over with neither restarts once.
+          const marker = yield* readMarker(news)
+          const changed =
+            meant ||
+            (marker === ""
+              ? output === undefined || output.restartOn !== restartKey(news)
+              : marker !== startedWith(news))
           if (wantsActive(news)) {
             if (!seen.active)
               yield* exec(news.host, `${ctl} start ${name}`, { root, what: `starting ${news.name}` })
@@ -281,7 +294,7 @@ export const SystemdUnitProvider = () =>
           const paths = filesOf(olds).map(([file]) => quote(`${dir}/${file}`))
           yield* exec(
             olds.host,
-            `rm -f ${paths.join(" ")}; rmdir ${quote(`${dir}/${olds.name}.d`)} 2>/dev/null; ${ctl} daemon-reload`,
+            `rm -f ${paths.join(" ")} ${markerDir(scope)}/${quote(olds.name)}; rmdir ${quote(`${dir}/${olds.name}.d`)} 2>/dev/null; ${ctl} daemon-reload`,
             { root, what: `removing ${olds.name}` },
           )
         }),

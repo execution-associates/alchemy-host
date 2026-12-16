@@ -77,7 +77,7 @@ describe("Host.SystemdUnit", { tags: ["local"] }, () => {
       const content = `[Service]\nExecStart=/bin/sh -c 'echo started >> /tmp/${name}.log; exec sleep infinity'\n\n[Install]\nWantedBy=multi-user.target\n`
       const unit = (props: { restartOn?: string[]; dropIns?: Record<string, string> } = {}) =>
         SystemdUnit("Unit", { host, name, content, ...props })
-      const starts = () => sh(`grep -c started /tmp/${name}.log`)
+      const starts = () => sh(`sleep 0.5; grep -c started /tmp/${name}.log`)
 
       const first = yield* stack.deploy(unit({ restartOn: ["v1"] }))
       expect(first.active).toBe(true)
@@ -121,13 +121,21 @@ describe("Host.SystemdUnit takeover", { tags: ["local"] }, () => {
       const name = `alchemy-host-takeover-${process.pid}.service`
       const content = `[Service]\nExecStart=/bin/sh -c 'echo started >> /tmp/${name}.log; exec sleep infinity'\n`
       yield* sh(`printf '%b' ${JSON.stringify(content)} > /etc/systemd/system/${name} && systemctl daemon-reload && systemctl start ${name}`)
-      const unit = () => SystemdUnit("Taken", { host, name, content, enabled: false, restartOn: ["v1"] })
+      const unit = () => SystemdUnit("Taken", { host, name, content, enabled: false, active: true, restartOn: ["v1"] })
       yield* stack.deploy(unit())
-      expect(yield* sh(`grep -c started /tmp/${name}.log`)).toBe("2\n")
+      expect(yield* sh(`sleep 0.5; grep -c started /tmp/${name}.log`)).toBe("2\n")
       yield* stack.deploy(unit())
-      expect(yield* sh(`grep -c started /tmp/${name}.log`)).toBe("2\n")
+      expect(yield* sh(`sleep 0.5; grep -c started /tmp/${name}.log`)).toBe("2\n")
+
+      // A lost record is written again from state, with no restart.
+      yield* sh(`rm /var/lib/alchemy-host/units/${name}`)
+      yield* stack.deploy(unit())
+      expect(yield* sh(`sleep 0.5; grep -c started /tmp/${name}.log`)).toBe("2\n")
+      expect((yield* run(host, `test -s /var/lib/alchemy-host/units/${name}`, { root: true })).code).toBe(0)
+
       yield* stack.destroy()
-      yield* sh(`rm -f /tmp/${name}.log /var/lib/alchemy-host/units/${name}`)
+      expect((yield* run(host, `test -e /var/lib/alchemy-host/units/${name}`, { root: true })).code).toBe(1)
+      yield* sh(`rm -f /tmp/${name}.log`)
     }),
   )
 })
