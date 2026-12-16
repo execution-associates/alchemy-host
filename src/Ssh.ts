@@ -3,7 +3,7 @@
 // `sudo -n` for what needs root. Localhost goes the same way, so a stack that
 // manages this machine works unchanged on any other.
 import { createHash } from "node:crypto"
-import { mkdtempSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Data from "effect/Data"
@@ -32,8 +32,78 @@ export const hostKey = (host: Host): string =>
 /** POSIX single-quoting, for one argument of a remote shell command. */
 export const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`
 
-let controlDir: string | undefined
-const control = (): string => (controlDir ??= mkdtempSync(join(tmpdir(), "alchemy-host-")))
+/**
+ * Where the shared connections live: one folder for every process of this
+ * user (a deploy may run providers in several), private to it.
+ */
+const controlDir = (): string => {
+  const dir = join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `alchemy-host-${process.getuid?.() ?? 0}`)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
+/** At most this many sessions on a host at once, across processes: sshd's MaxSessions is 10. */
+const slots = 6
+
+const target = (host: Host): Array<string> => [
+  "-o",
+  "BatchMode=yes",
+  "-o",
+  `ControlPath=${join(controlDir(), "%C")}`,
+  ...(host.port ? ["-p", String(host.port)] : []),
+  ...(host.identityFile ? ["-i", host.identityFile, "-o", "IdentitiesOnly=yes"] : []),
+  ...(host.user ? ["-l", host.user] : []),
+  host.host,
+]
+
+const lockName = (host: Host) => hostKey(host).replace(/[^A-Za-z0-9.@:-]/g, "_")
+
+/**
+ * The one connection to the host every session goes through, made once under
+ * a lock: parallel first connections would race to make it, and sshd drops a
+ * burst of them (MaxStartups) and penalizes the source.
+ */
+const master = async (host: Host): Promise<void> => {
+  const lock = join(controlDir(), `${lockName(host)}.master`)
+  const check = ["ssh", "-O", "check", ...target(host)].map(quote).join(" ")
+  const start = ["ssh", "-f", "-N", "-o", "ControlMaster=yes", "-o", "ControlPersist=120", ...target(host)]
+    .map(quote)
+    .join(" ")
+  const child = Bun.spawn(["flock", lock, "sh", "-c", `${check} 2>/dev/null || ${start}`], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+  })
+  const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited])
+  if (code !== 0) throw new Error(`no connection to ${hostKey(host)}: ${stderr.trim()}`)
+}
+
+const spawn = async (
+  host: Host,
+  script: string,
+  options: { readonly root?: boolean; readonly stdin?: Uint8Array | string },
+): Promise<Ran> => {
+  await master(host)
+  const remote = `${options.root ? "sudo -n " : ""}sh -c ${quote(script)}`
+  const slot = join(controlDir(), `${lockName(host)}.slot${Math.floor(Math.random() * slots)}`)
+  const child = Bun.spawn(
+    ["flock", slot, "ssh", "-o", "ControlMaster=no", ...target(host), "--", remote],
+    {
+      stdin:
+        options.stdin === undefined
+          ? "ignore"
+          : new Blob([typeof options.stdin === "string" ? options.stdin : new Uint8Array(options.stdin)]),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  )
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).arrayBuffer(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
+  return { code, stdout: Buffer.from(stdout), stderr }
+}
 
 export interface Ran {
   readonly code: number
@@ -51,40 +121,7 @@ export const run = (
   options: { readonly root?: boolean; readonly stdin?: Uint8Array | string } = {},
 ): Effect.Effect<Ran, HostError> =>
   Effect.tryPromise({
-    try: async () => {
-      const remote = `${options.root ? "sudo -n " : ""}sh -c ${quote(script)}`
-      const argv = [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ControlMaster=auto",
-        "-o",
-        `ControlPath=${join(control(), "%C")}`,
-        "-o",
-        "ControlPersist=60",
-        ...(host.port ? ["-p", String(host.port)] : []),
-        ...(host.identityFile ? ["-i", host.identityFile] : []),
-        ...(host.user ? ["-l", host.user] : []),
-        host.host,
-        "--",
-        remote,
-      ]
-      const child = Bun.spawn(argv, {
-        stdin:
-          options.stdin === undefined
-            ? "ignore"
-            : new Blob([typeof options.stdin === "string" ? options.stdin : new Uint8Array(options.stdin)]),
-        stdout: "pipe",
-        stderr: "pipe",
-      })
-      const [stdout, stderr, code] = await Promise.all([
-        new Response(child.stdout).arrayBuffer(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ])
-      return { code, stdout: Buffer.from(stdout), stderr }
-    },
+    try: () => spawn(host, script, options),
     catch: (error) =>
       new HostError({ host: hostKey(host), message: `ssh did not run: ${String(error)}` }),
   })
