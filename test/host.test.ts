@@ -4,7 +4,10 @@ import * as Test from "@alchemy.run/test/Alchemy"
 import { inMemoryState } from "alchemy/State"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
-import { Command, File, type Host, providers, SystemdUnit } from "../src/index.ts"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Command, Directory, File, type Host, providers, SystemdUnit } from "../src/index.ts"
 import { exec, run } from "../src/Ssh.ts"
 
 const host: Host = {
@@ -116,6 +119,43 @@ describe("Host.Command", { tags: ["local"] }, () => {
       expect(yield* sh(`grep -c ran ${log}`, false)).toBe("2\n")
       yield* stack.destroy()
       yield* sh(`rm -f ${log}`, false)
+    }),
+  )
+})
+
+describe("Host.Directory", { tags: ["local"] }, () => {
+  test.provider("makes a folder like the source: files, executable bits, nothing else", (stack) =>
+    Effect.gen(function* () {
+      yield* stack.destroy()
+      const source = mkdtempSync(join(tmpdir(), "dir-src-"))
+      mkdirSync(join(source, "bin"))
+      mkdirSync(join(source, "types"))
+      writeFileSync(join(source, "a.txt"), "a\n")
+      writeFileSync(join(source, "bin/run"), "#!/bin/sh\n", { mode: 0o755 })
+      writeFileSync(join(source, "types/skip.d.ts"), "x")
+      const path = `/tmp/alchemy-host-dir-${process.pid}`
+      const dir = () => Directory("Dir", { host, path, source, exclude: ["types"] })
+
+      const first = yield* stack.deploy(dir())
+      expect(yield* sh(`cd ${path} && find . -type f | sort; test -x bin/run && echo exe`, false)).toBe(
+        "./a.txt\n./bin/run\nexe\n",
+      )
+
+      // Unchanged: the same tree, nothing sent.
+      const again = yield* stack.deploy(dir())
+      expect(again.tree).toBe(first.tree)
+
+      // A stray file on the host goes; a changed source file arrives.
+      yield* sh(`touch ${path}/stray`, false)
+      writeFileSync(join(source, "a.txt"), "b\n")
+      yield* stack.deploy(dir())
+      expect(yield* sh(`cd ${path} && find . -type f | sort; cat a.txt`, false)).toBe(
+        "./a.txt\n./bin/run\nb\n",
+      )
+
+      yield* stack.destroy()
+      expect((yield* run(host, `test -e ${path}`)).code).toBe(1)
+      rmSync(source, { recursive: true })
     }),
   )
 })

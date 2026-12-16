@@ -4,6 +4,7 @@
 
 - `File`: a file's bytes (`content`, or `source` for a local file such as a binary), mode and owner. Only its sha256 is kept in state, so a secret file leaves nothing behind.
 - `SystemdUnit`: a unit, its drop-ins, enabled and running. It restarts only when its files or `restartOn` (the sha256 of what it runs) change.
+- `Directory`: a folder made exactly like a local one (files and executable bits; what is not in the source goes), sent as a tarball when its tree hash differs.
 - `Command`: a script run once, and again when one of its `triggers` changes.
 
 Each compares against the machine as it is, not only against state: a file changed by hand is put back. Without state, a file or unit that already holds exactly what is declared is taken over silently; one that holds anything else needs `alchemy deploy --adopt`.

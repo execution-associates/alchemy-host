@@ -3,17 +3,19 @@
 import * as Provider from "alchemy/Provider"
 import * as Layer from "effect/Layer"
 import { Command, CommandProvider } from "./Command.ts"
+import { Directory, DirectoryProvider } from "./Directory.ts"
 import { File, FileProvider } from "./File.ts"
 import { Providers } from "./Providers.ts"
 import { SystemdUnit, SystemdUnitProvider } from "./SystemdUnit.ts"
 
 export { Command, type CommandAttributes, type CommandProps } from "./Command.ts"
+export { Directory, type DirectoryAttributes, type DirectoryProps } from "./Directory.ts"
 export { File, type FileAttributes, type FileProps } from "./File.ts"
 export { type Host, HostError, hostKey } from "./Ssh.ts"
 export { SystemdUnit, type SystemdUnitAttributes, type SystemdUnitProps } from "./SystemdUnit.ts"
 export { Providers }
 
 export const providers = () =>
-  Layer.effect(Providers, Provider.collection([File, SystemdUnit, Command])).pipe(
-    Layer.provide(Layer.mergeAll(FileProvider(), SystemdUnitProvider(), CommandProvider())),
+  Layer.effect(Providers, Provider.collection([File, Directory, SystemdUnit, Command])).pipe(
+    Layer.provide(Layer.mergeAll(FileProvider(), DirectoryProvider(), SystemdUnitProvider(), CommandProvider())),
   )
