@@ -11,7 +11,7 @@ import { SystemdUnit, SystemdUnitProvider } from "./SystemdUnit.ts"
 export { Command, type CommandAttributes, type CommandProps } from "./Command.ts"
 export { Directory, type DirectoryAttributes, type DirectoryProps } from "./Directory.ts"
 export { File, type FileAttributes, type FileProps } from "./File.ts"
-export { type Host, HostError, hostKey } from "./Ssh.ts"
+export { exec, type Host, HostError, hostKey, quote, run } from "./Ssh.ts"
 export { SystemdUnit, type SystemdUnitAttributes, type SystemdUnitProps } from "./SystemdUnit.ts"
 export { Providers }
 
