@@ -155,7 +155,10 @@ export const LaunchdJobProvider = () =>
             // without one, state does; a job found loaded with neither restarts once.
             const current =
               seen.marker === ""
-                ? output !== undefined && output.restartOn === restartKey(news) && !rewrite
+                ? !rewrite &&
+                  (output === undefined
+                    ? news.takeover === "trust"
+                    : output.restartOn === restartKey(news))
                 : seen.marker === startedWith(news)
             if (seen.loaded && rewrite) {
               // launchd keeps the plist it loaded: a new one is loaded again.

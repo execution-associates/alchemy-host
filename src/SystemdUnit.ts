@@ -266,7 +266,9 @@ export const SystemdUnitProvider = () =>
           const changed =
             meant ||
             (marker === ""
-              ? output === undefined || output.restartOn !== restartKey(news)
+              ? output === undefined
+                ? news.takeover !== "trust"
+                : output.restartOn !== restartKey(news)
               : marker !== startedWith(news))
           if (wantsActive(news)) {
             if (!seen.active)
